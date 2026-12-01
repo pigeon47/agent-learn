@@ -1,0 +1,7 @@
+﻿tag,question,hand_tools,lc_tools,hand_steps,lc_steps,hand_prompt,lc_prompt,hand_completion,lc_completion,hand_s,lc_s,hand_answer,lc_answer
+time,现在几点了？,get_time,get_time,2,1,3404,3013,53,52,1.91,1.37,现在是 **2026年11月15日 11:49:02**，快到中午了。,现在是 **2026年11月15日 11:49**（上午）。
+calc,128*64 等于多少,calculator,calculator,2,1,3417,3023,49,49,1.84,2.04,128 × 64 = **8192**,128 × 64 = **8192**
+both,现在几点？顺便算 128*64,"get_time,calculator","get_time,calculator",2,1,3460,3069,81,89,1.88,2.46,"现在是 **2026-11-15 11:49:09**。
+
+128 × 64 = **8192**","- 现在时间：**2026-11-15 11:49:11**
+- 128 × 64 = **8192**"
