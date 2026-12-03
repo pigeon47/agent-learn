@@ -130,6 +130,25 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 ### 启动服务
 
 ```powershell
+cd E:\agent-learn
+.\start.ps1 -Open
+```
+
+脚本会先释放 8000 端口上的旧进程，设好 `PYTHONUTF8`、`MAX_CONCURRENCY`（默认 8）、`QUEUE_TIMEOUT`（默认 15），然后前台启动 uvicorn 并打开浏览器。`Ctrl+C` 停止。
+
+其他用法：
+
+```powershell
+.\start.ps1                 # 8000 端口，带 --reload
+.\start.ps1 -Port 8090      # 换端口
+.\start.ps1 -NoReload       # 关热重载
+```
+
+如果提示"无法加载文件，未经数字签名"，用一次 `powershell -ExecutionPolicy Bypass -File .\start.ps1`，或对本会话放开：`Set-ExecutionPolicy -Scope Process Bypass`。
+
+手动启动等价写法：
+
+```powershell
 cd E:\agent-learn\web_service
 $env:PYTHONUTF8="1"; $env:PYTHONIOENCODING="utf-8"
 $env:MAX_CONCURRENCY="8"; $env:QUEUE_TIMEOUT="15"
