@@ -21,6 +21,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import sessions
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse,StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -66,6 +67,7 @@ class ChatRequest(BaseModel):
 
     attachments: list[Attachment] = Field(default_factory=list)
     request_id: str = ""
+    session_id: str = Field(default="", description="会话 id，留空则自动新建")
 
 
 class ChatResponse(BaseModel):
@@ -431,6 +433,44 @@ async def _run_locked(fn, *args, **kwargs):
         CHAT_SEM.release()
 
 
+@app.get("/sessions")
+async def list_sessions() -> dict:
+    """会话列表，最近更新的在前。"""
+    items = sessions.list_sessions()
+    return {"count": len(items), "items": items}
+
+
+@app.post("/sessions")
+async def create_session(payload: dict | None = None) -> dict:
+    """新建会话（标题可留空）。"""
+    title = str((payload or {}).get("title") or "")
+    return sessions.create_session(title)
+
+
+@app.get("/sessions/{sid}")
+async def get_session(sid: str) -> dict:
+    data = sessions.get_session(sid)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"会话不存在：{sid}")
+    return data
+
+
+@app.patch("/sessions/{sid}")
+async def rename_session(sid: str, payload: dict) -> dict:
+    ok = sessions.rename_session(sid, str(payload.get("title") or ""))
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"会话不存在：{sid}")
+    return {"ok": True, "id": sid}
+
+
+@app.delete("/sessions/{sid}")
+async def delete_session(sid: str) -> dict:
+    ok = sessions.delete_session(sid)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"会话不存在：{sid}")
+    return {"ok": True, "id": sid}
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     _screen(req)
@@ -443,6 +483,15 @@ async def chat(req: ChatRequest):
             image_path=image_path, cancel_check=flag.is_set)
     finally:
         CANCEL_FLAGS.pop(req.request_id, None)
+
+    # 落库：一问一答
+    try:
+        sid = sessions.ensure_session(req.session_id, question)
+        sessions.append_message(sid, "user", question, make_title=True)
+        sessions.append_message(sid, "assistant", result["answer"])
+    except Exception as exc:                      # noqa: BLE001
+        print(f"[会话] 保存失败：{type(exc).__name__}: {exc}")
+
     return ChatResponse(
         answer=result["answer"],
         steps=result["steps"],
@@ -486,6 +535,13 @@ async def chat_stream(req: ChatRequest):
                                         image_path=image_path,
                                         cancel_check=flag.is_set,
                                         on_event=on_event)
+                try:
+                    sid = sessions.ensure_session(req.session_id, question)
+                    sessions.append_message(sid, "user", question, make_title=True)
+                    sessions.append_message(sid, "assistant", result.get("answer", ""))
+                    result["session_id"] = sid
+                except Exception as exc:              # noqa: BLE001
+                    print(f"[会话] 保存失败：{type(exc).__name__}: {exc}")
                 loop_.call_soon_threadsafe(queue.put_nowait, ("done", result))
             except Exception as exc:                    # noqa: BLE001
                 loop_.call_soon_threadsafe(
@@ -506,6 +562,7 @@ async def chat_stream(req: ChatRequest):
                 yield f"data: {json.dumps({'type': 'delta', 'text': payload}, ensure_ascii=False)}\n\n"
             elif kind == "done":
                 meta = {"type": "done", "answer": payload["answer"],
+                        "session_id": payload.get("session_id", ""),
                         "reasoning_chars": len(payload.get("reasoning") or ""),
                         "stopped": payload.get("stopped", ""),
                         "steps": payload["steps"],

@@ -86,3 +86,6 @@ RESUME*.md
 *.pdf
 *.docx
 简历*
+
+# 会话数据库（本机数据）
+web_service/sessions.db

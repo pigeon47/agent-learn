@@ -266,6 +266,44 @@
     background: #fff; font: inherit; font-size: 12.5px; color: #374151; cursor: pointer;
   }
 
+  /* 会话侧栏 */
+  #sidebar {
+    position: fixed; left: 0; top: 0; bottom: 0; width: 236px; z-index: 40;
+    background: #f7f8fa; border-right: 1px solid #e5e7eb;
+    display: flex; flex-direction: column; transform: translateX(-100%);
+    transition: transform .18s ease;
+  }
+  #sidebar.show { transform: translateX(0); }
+  #sidebar .sbHead {
+    padding: 12px 12px 8px; display: flex; gap: 8px; align-items: center;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  #sidebar .sbHead .ttl { font-size: 12.5px; color: #6b7280; flex: 1; }
+  #sbNew {
+    padding: 5px 10px; border: 1px solid #d0d7de; background: #fff; border-radius: 8px;
+    cursor: pointer; font: inherit; font-size: 12.5px; color: #0b5cd5;
+  }
+  #sbNew:hover { background: #eaf2ff; }
+  #sessionList { flex: 1; overflow: auto; padding: 6px; margin: 0; list-style: none; }
+  #sessionList li {
+    padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 2px;
+    display: flex; gap: 6px; align-items: flex-start;
+  }
+  #sessionList li:hover { background: #eceff4; }
+  #sessionList li.on { background: #e5efff; }
+  #sessionList li .txt { flex: 1; min-width: 0; }
+  #sessionList li .t {
+    font-size: 12.8px; color: #1f2328; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #sessionList li .m { font-size: 11px; color: #9ca3af; margin-top: 2px; }
+  #sessionList li .del {
+    border: 0; background: none; cursor: pointer; color: #b9c0c9; font-size: 13px;
+    padding: 0 2px; line-height: 1;
+  }
+  #sessionList li .del:hover { color: #dc2626; }
+  body.sbOpen #appShrink { padding-left: 236px; }
+
   /* 工作区设置（极简） */
   #wsMask {
     display: none; position: fixed; inset: 0; background: rgba(15,23,42,.32);
@@ -348,11 +386,20 @@
     <option value="medium">推理：中</option>
     <option value="high">推理：高</option>
   </select>
+  <button id="sbToggle" title="历史对话">☰ 对话</button>
   <button id="wsBtn" title="切换工作区">工作区</button>
   <button id="files">文件</button>
   <button id="stop">■ 终止</button>
   <button id="clear">清空对话</button>
 </header>
+
+<aside id="sidebar">
+  <div class="sbHead">
+    <span class="ttl">历史对话</span>
+    <button id="sbNew" title="开始新对话">＋ 新对话</button>
+  </div>
+  <ul id="sessionList"></ul>
+</aside>
 
 <div id="log"></div>
 <div id="attachBar"></div>
@@ -1173,6 +1220,120 @@ function addProc(proc, ev, count) {
   return n;
 }
 
+/* ---------------- 会话：侧栏、加载、新建、删除 ---------------- */
+const sidebar = document.getElementById("sidebar");
+const sessionList = document.getElementById("sessionList");
+const sbNew = document.getElementById("sbNew");
+const sbToggle = document.getElementById("sbToggle");
+
+let sessionId = localStorage.getItem("agent_session") || "";
+
+function escapeHtml(t) {
+  return String(t == null ? "" : t).replace(/[&<>"']/g, c => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+function fmtTime(s) {
+  return (s || "").replace("T", " ").slice(5, 16);
+}
+
+function renderSessionList(items) {
+  sessionList.innerHTML = "";
+  if (!items.length) {
+    const li = document.createElement("li");
+    li.innerHTML = '<div class="txt"><div class="t">还没有对话</div></div>';
+    sessionList.appendChild(li);
+    return;
+  }
+  items.forEach(it => {
+    const li = document.createElement("li");
+    if (it.id === sessionId) li.className = "on";
+    const txt = document.createElement("div");
+    txt.className = "txt";
+    txt.innerHTML = `<div class="t">${escapeHtml(it.title || "新对话")}</div>
+                     <div class="m">${fmtTime(it.updated_at)} · ${it.message_count} 条</div>`;
+    const del = document.createElement("button");
+    del.className = "del";
+    del.textContent = "🗑";
+    del.title = "删除这条对话";
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm("删除这条对话？不可恢复")) return;
+      await fetch("/sessions/" + it.id, { method: "DELETE" });
+      if (it.id === sessionId) await newSession();
+      else await loadSessions();
+    };
+    li.appendChild(txt);
+    li.appendChild(del);
+    li.onclick = () => openSession(it.id);
+    sessionList.appendChild(li);
+  });
+}
+
+async function loadSessions() {
+  try {
+    const d = await (await fetch("/sessions")).json();
+    renderSessionList(d.items || []);
+    return d.items || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+async function openSession(id) {
+  try {
+    const r = await fetch("/sessions/" + id);
+    if (!r.ok) { await newSession(); return; }
+    const d = await r.json();
+    sessionId = id;
+    localStorage.setItem("agent_session", id);
+    history = (d.messages || [])
+      .filter(m => m.role === "user" || m.role === "assistant")
+      .map(m => ({ role: m.role, content: m.content }));
+    log.innerHTML = "";
+    (d.messages || []).forEach(m => {
+      if (m.role === "user" || m.role === "assistant") bubble(m.role, m.content);
+    });
+    log.scrollTop = log.scrollHeight;
+    await loadSessions();
+  } catch (e) {
+    console.warn("打开会话失败", e);
+  }
+}
+
+async function newSession() {
+  const r = await fetch("/sessions", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({})
+  });
+  const d = await r.json();
+  sessionId = d.id;
+  localStorage.setItem("agent_session", d.id);
+  history = [];
+  log.innerHTML = "";
+  await loadSessions();
+  if (q) q.focus();
+}
+
+sbNew.addEventListener("click", newSession);
+sbToggle.addEventListener("click", async () => {
+  sidebar.classList.toggle("show");
+  if (sidebar.classList.contains("show")) await loadSessions();
+});
+
+/* 启动：恢复上次会话，没有就新建 */
+(async function bootSessions() {
+  const items = await loadSessions();
+  if (sessionId && items.some(x => x.id === sessionId)) {
+    await openSession(sessionId);
+  } else if (items.length) {
+    await openSession(items[0].id);
+  } else {
+    await newSession();
+  }
+})();
+
 async function ask() {
   const question = q.value.trim();
   if (!question) return;
@@ -1210,7 +1371,8 @@ async function ask() {
       signal: controller.signal,
       body: JSON.stringify({
         question, history, attachments, request_id: requestId, max_steps: 6,
-        reasoning_effort: effortSel ? effortSel.value : "off"
+        reasoning_effort: effortSel ? effortSel.value : "off",
+        session_id: sessionId
       })
     });
     if (!resp.ok) throw new Error("HTTP " + resp.status);
@@ -1240,6 +1402,11 @@ async function ask() {
             scheduleStreamRender(content, text);     // 边生成边渲染（节流）
           } else if (msg.type === "done") {
             finished = true;
+            if (msg.session_id && msg.session_id !== sessionId) {
+              sessionId = msg.session_id;
+              localStorage.setItem("agent_session", sessionId);
+            }
+            loadSessions();
             const answer = msg.answer || text;
             streamState.text = answer;
             flushStreamRender();

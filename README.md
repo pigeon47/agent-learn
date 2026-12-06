@@ -91,9 +91,9 @@ DEMO.md              演示流程
 
 ### web_service — 服务与前端
 
-19 个接口，核心是 `POST /chat/stream`（SSE）与 `POST /chat`。并发用信号量限制（默认 8），排队超过 15 秒返回 429；上游 429/5xx 映射为本服务的 429/503。
+接口包括对话、附件、产物、确认、工作区与权限、会话管理。对话默认走 `POST /chat/stream`（SSE），请求体带 `session_id` 时会把问答写入 SQLite（`web_service/sessions.db`），重启后仍可恢复；不带 `session_id` 则自动新建一个会话并在 `done` 事件里回传 id。并发用信号量限制（默认 8），排队超过 15 秒返回 429；上游 429/5xx 映射为本服务的 429/503。
 
-前端单文件，`marked` 与 KaTeX 都是仓库内的本地文件：流式渲染 120ms 节流、未闭合记号自动补齐、输入框为三层叠加（镜像层定高 / 渲染层显示 / 透明 textarea 接收输入）、逐行渲染保证与源码行数一致。
+前端单文件，左侧「☰ 对话」打开会话侧栏（历史列表、切换、新建、删除），`marked` 与 KaTeX 都是仓库内的本地文件：流式渲染 120ms 节流、未闭合记号自动补齐、输入框为三层叠加（镜像层定高 / 渲染层显示 / 透明 textarea 接收输入）、逐行渲染保证与源码行数一致。
 
 ### rag — 检索
 
@@ -192,10 +192,12 @@ E:\agent-learn\env\python.exe -m uvicorn server:app --port 8100
 | GET/POST | `/perm` | 查看 / 切换权限档（只读、工作区修改、完全权限） |
 | POST | `/pick-folder` | 调系统原生选目录对话框 |
 | GET | `/browse` | 目录浏览（网页选目录用） |
+| GET/POST | `/sessions` | 会话列表 / 新建会话 |
+| GET/PATCH/DELETE | `/sessions/{id}` | 读取消息、改名、删除 |
 | GET | `/health` | 健康检查（含工具数量与默认推理强度） |
 | GET | `/metrics`、`/runs`、`/runs/{run_id}` | 观测统计与 trace 查询 |
 
-请求体 `ChatRequest` 主要字段：`question`（1–4000 字）、`history`、`attachments`、`max_steps`（默认 6，范围 1–15）、`max_attempts`（默认 3）、`max_history_turns`（默认 5）、`reasoning_effort`（off/low/medium/high）、`request_id`。
+请求体 `ChatRequest` 主要字段：`question`（1–4000 字）、`history`、`attachments`、`max_steps`（默认 6，范围 1–15）、`max_attempts`（默认 3）、`max_history_turns`（默认 5）、`reasoning_effort`（off/low/medium/high）、`request_id`、`session_id`（留空则自动新建）。
 
 ---
 
