@@ -10,5 +10,12 @@
   "code-runner.runInTerminal": true,
   "python-envs.defaultEnvManager": "ms-python.python:conda",
   "python-envs.defaultPackageManager": "ms-python.python:conda",
-  "python.terminal.useEnvFile": true
+  "python.terminal.useEnvFile": true,
+
+  // 让 Pylance 能找到这些目录下的模块（运行时由代码里的 sys.path.insert 负责）
+  "python.analysis.extraPaths": [
+    "observability",
+    "agent_core",
+    "web_service"
+  ]
 }
